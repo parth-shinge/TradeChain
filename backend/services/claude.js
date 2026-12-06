@@ -1,41 +1,159 @@
-/**
- * Claude AI service — PLACEHOLDER
- * Will be replaced with real Anthropic API calls in Phase 6.
- */
+const Anthropic = require('@anthropic-ai/sdk');
+
+const VALID_SEVERITIES = new Set(['HIGH', 'MEDIUM', 'LOW']);
 
 /**
- * Detect anomalies in supply chain data.
- * @param {object} data - Supply chain data to analyze
- * @returns {Promise<object>}
+ * Strip optional markdown code fences around JSON output.
+ * @param {string} text
+ * @returns {string}
  */
-async function anomalyDetection(data) {
+function stripCodeFences(text) {
+  let cleaned = String(text || '').trim();
+  const fenceMatch = cleaned.match(/^```(?:json)?\s*\r?\n?([\s\S]*?)\r?\n?```$/i);
+  if (fenceMatch) {
+    cleaned = fenceMatch[1].trim();
+  }
+  return cleaned;
+}
+
+/**
+ * Parse and validate Claude's anomaly detection JSON response.
+ * Expected shape:
+ * {
+ *   "alerts": [
+ *     {
+ *       "severity": "HIGH" | "MEDIUM" | "LOW",
+ *       "title": "...",
+ *       "explanation": "...",
+ *       "order_codes": ["..."]
+ *     }
+ *   ]
+ * }
+ * @param {string} rawText
+ * @returns {{ alerts: Array<{ severity: string, title: string, explanation: string, order_codes: string[] }> }}
+ */
+function parseAndValidateAnomalyResponse(rawText) {
+  if (typeof rawText !== 'string' || !rawText.trim()) {
+    throw new Error('Empty AI response');
+  }
+
+  const cleaned = stripCodeFences(rawText);
+  let parsed;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch (err) {
+    throw new Error(`Invalid JSON from AI: ${err.message}`);
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('AI response must be a JSON object');
+  }
+
+  if (!Array.isArray(parsed.alerts)) {
+    throw new Error('AI response must contain an alerts array');
+  }
+
+  const validatedAlerts = parsed.alerts.slice(0, 5).map((item, idx) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error(`Alert at index ${idx} must be an object`);
+    }
+    if (typeof item.severity !== 'string' || !VALID_SEVERITIES.has(item.severity)) {
+      throw new Error(`Alert at index ${idx} has invalid severity`);
+    }
+    if (typeof item.title !== 'string' || !item.title.trim()) {
+      throw new Error(`Alert at index ${idx} has invalid title`);
+    }
+    if (typeof item.explanation !== 'string' || !item.explanation.trim()) {
+      throw new Error(`Alert at index ${idx} has invalid explanation`);
+    }
+    if (!Array.isArray(item.order_codes) || !item.order_codes.every((c) => typeof c === 'string')) {
+      throw new Error(`Alert at index ${idx} has invalid order_codes`);
+    }
+
+    return {
+      severity: item.severity,
+      title: item.title.trim(),
+      explanation: item.explanation.trim(),
+      order_codes: item.order_codes.map((c) => c.trim()).filter(Boolean),
+    };
+  });
+
+  return { alerts: validatedAlerts };
+}
+
+/**
+ * Detect anomalies in supply chain data using the Anthropic Claude API.
+ * @param {object} summary - Compact, sanitized supply chain summary from DB
+ * @returns {Promise<{ alerts: Array, tokensUsed: number, model: string }>}
+ */
+async function anomalyDetection(summary) {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey || !apiKey.trim()) {
+    const err = new Error('AI not configured');
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const model = (process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-5').trim();
+  const client = new Anthropic({ apiKey: apiKey.trim(), timeout: 30000 });
+
+  const systemPrompt = [
+    'You are a pharmaceutical supply chain anomaly analyst for TradeChain.',
+    'Analyze the provided compact database summary and identify real operational anomalies (dispute spikes, cold-chain breaches, quantity mismatches, stuck orders).',
+    'Return ONLY valid JSON matching this exact schema (no prose, no markdown):',
+    '{"alerts":[{"severity":"HIGH|MEDIUM|LOW","title":"...","explanation":"...","order_codes":["..."]}]}',
+    'Rules:',
+    '- Return at most 5 alerts.',
+    '- Ground every alert strictly in the supplied data.',
+    '- Never invent or guess order codes; only include order_codes that appear in the supplied recent_flagged_orders.',
+    '- If nothing looks anomalous, return {"alerts":[{"severity":"LOW","title":"No anomalies detected","explanation":"All monitored supply chain metrics appear within normal parameters based on the supplied data.","order_codes":[]}]}.',
+  ].join('\n');
+
+  const userPrompt = `Supply chain summary:\n${JSON.stringify(summary)}`;
+
+  let message;
+  try {
+    message = await client.messages.create(
+      {
+        model,
+        max_tokens: 1000,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: userPrompt }],
+      },
+      { timeout: 30000 }
+    );
+  } catch (err) {
+    const apiErr = new Error('AI analysis unavailable');
+    apiErr.statusCode = 502;
+    apiErr.cause = err;
+    throw apiErr;
+  }
+
+  const text = Array.isArray(message.content)
+    ? message.content
+        .filter((block) => block && block.type === 'text' && typeof block.text === 'string')
+        .map((block) => block.text)
+        .join('\n')
+    : '';
+
+  let parsed;
+  try {
+    parsed = parseAndValidateAnomalyResponse(text);
+  } catch (err) {
+    const parseErr = new Error('AI analysis unavailable');
+    parseErr.statusCode = 502;
+    parseErr.cause = err;
+    throw parseErr;
+  }
+
+  const tokensUsed = message.usage
+    ? (message.usage.input_tokens || 0) + (message.usage.output_tokens || 0)
+    : 0;
+
   return {
-    status: "mock",
-    anomalies: [
-      {
-        type: "STUCK_ORDER",
-        severity: "HIGH",
-        message: "Order TC-3001 has been DISPATCHED for 7 days without confirmation",
-        orderCode: "TC-3001",
-        recommendation: "Contact distributor SAP-310001 for delivery status update",
-      },
-      {
-        type: "HIGH_DISPUTE_RATE",
-        severity: "MEDIUM",
-        message: "Distributor SAP-310002 has 40% dispute rate (above 15% threshold)",
-        sapCode: "SAP-310002",
-        recommendation: "Schedule quality audit for Mumbai Region Distributor",
-      },
-      {
-        type: "COLD_CHAIN_CLUSTER",
-        severity: "HIGH",
-        message: "3 cold chain violations from Distributor SAP-310001 in past 7 days",
-        sapCode: "SAP-310001",
-        recommendation: "Inspect cold storage facilities at Pune Region Distributor",
-      },
-    ],
-    generatedAt: new Date().toISOString(),
-    note: "PLACEHOLDER — will use Anthropic Claude API in Phase 6",
+    alerts: parsed.alerts,
+    tokensUsed,
+    model,
   };
 }
 
@@ -142,4 +260,10 @@ async function demandForecast(data) {
   };
 }
 
-module.exports = { anomalyDetection, routeSummary, expiryRisk, demandForecast };
+module.exports = {
+  anomalyDetection,
+  parseAndValidateAnomalyResponse,
+  routeSummary,
+  expiryRisk,
+  demandForecast,
+};

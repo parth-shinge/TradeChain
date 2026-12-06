@@ -1,17 +1,27 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useApi } from '../../hooks/useApi';
 import StatsCard from '../../components/StatsCard';
 import StatusBadge from '../../components/StatusBadge';
 import DataTable from '../../components/DataTable';
 import ColdChainAlert from '../../components/ColdChainAlert';
-import { BuildingOfficeIcon, TruckIcon, MapPinIcon, ShieldExclamationIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline';
+import { BuildingOfficeIcon, TruckIcon, MapPinIcon, ShieldExclamationIcon, ExclamationTriangleIcon, SparklesIcon } from '@heroicons/react/24/outline';
 import { formatCurrency } from '../../utils/formatCurrency';
+
+const SEVERITY_BADGE_CLASSES = {
+  HIGH: 'bg-red-100 text-red-800 border-red-200',
+  MEDIUM: 'bg-amber-100 text-amber-800 border-amber-200',
+  LOW: 'bg-blue-100 text-blue-800 border-blue-200',
+};
 
 export default function Dashboard() {
   const api = useApi();
   const [stats, setStats] = useState(null);
   const [orders, setOrders] = useState([]);
   const [coldChainViolations, setColdChainViolations] = useState([]);
+  const [aiAlerts, setAiAlerts] = useState(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
 
   useEffect(() => {
     api.get('/analytics/overview').then(res => setStats(res.data)).catch(console.error);
@@ -19,6 +29,19 @@ export default function Dashboard() {
     // Ideally an endpoint for specific violations exists, using placeholder data or fetch
     api.get('/orders?status=DISPUTED').then(res => setColdChainViolations(res.data.filter(o => o.temperature_at_receipt > 8))).catch(console.error);
   }, []);
+
+  const handleRunAiAnalysis = async () => {
+    setAiLoading(true);
+    setAiError('');
+    try {
+      const res = await api.post('/claude/anomaly', {});
+      setAiAlerts(Array.isArray(res.data?.alerts) ? res.data.alerts : []);
+    } catch (err) {
+      setAiError(err.response?.data?.error || 'Failed to run AI analysis');
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -70,11 +93,73 @@ export default function Dashboard() {
           </div>
         </div>
         
-        <div className="bg-white p-6 rounded-lg shadow">
-          <h2 className="text-lg font-semibold mb-4 text-navy">Claude AI Alerts</h2>
-          <div className="bg-light rounded p-4 text-sm text-gray-500 italic text-center h-48 flex items-center justify-center border border-dashed border-gray-300">
-            AI alerts will appear here (Phase 6)
+        <div className="bg-white p-6 rounded-lg shadow flex flex-col">
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <h2 className="text-lg font-semibold text-navy flex items-center gap-2">
+              <SparklesIcon className="w-5 h-5 text-teal" />
+              Claude AI Alerts
+            </h2>
+            <button
+              type="button"
+              onClick={handleRunAiAnalysis}
+              disabled={aiLoading}
+              className="px-3 py-1.5 text-sm font-medium rounded-md bg-navy text-white hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+            >
+              {aiLoading ? 'Analyzing...' : 'Run AI analysis'}
+            </button>
           </div>
+
+          {aiError && (
+            <div className="mb-3 p-3 rounded border border-red-200 bg-red-50 text-red-700 text-sm">
+              {aiError}
+            </div>
+          )}
+
+          {aiLoading ? (
+            <div className="bg-light rounded p-6 text-sm text-gray-600 text-center border border-dashed border-gray-300 flex items-center justify-center gap-2">
+              <span className="inline-block w-4 h-4 border-2 border-navy border-t-transparent rounded-full animate-spin" />
+              Running anomaly analysis...
+            </div>
+          ) : aiAlerts === null ? (
+            <div className="bg-light rounded p-4 text-sm text-gray-500 italic text-center h-48 flex items-center justify-center border border-dashed border-gray-300">
+              Click "Run AI analysis" to scan supply chain data for anomalies.
+            </div>
+          ) : aiAlerts.length === 0 ? (
+            <div className="bg-light rounded p-4 text-sm text-gray-600 text-center border border-dashed border-gray-300">
+              No anomalies detected.
+            </div>
+          ) : (
+            <div className="space-y-3 max-h-[32rem] overflow-y-auto pr-1">
+              {aiAlerts.map((alert, idx) => (
+                <div key={idx} className="border border-gray-200 rounded-lg p-3.5 bg-gray-50/60 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-navy leading-snug">{alert.title}</h3>
+                    <span
+                      className={`shrink-0 text-xs font-semibold px-2 py-0.5 rounded border ${
+                        SEVERITY_BADGE_CLASSES[alert.severity] || 'bg-gray-100 text-gray-800 border-gray-200'
+                      }`}
+                    >
+                      {alert.severity}
+                    </span>
+                  </div>
+                  <p className="text-xs text-gray-700 leading-relaxed">{alert.explanation}</p>
+                  {Array.isArray(alert.order_codes) && alert.order_codes.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {alert.order_codes.map((code) => (
+                        <Link
+                          key={code}
+                          to={`/orders/${encodeURIComponent(code)}`}
+                          className="text-xs font-mono px-2 py-0.5 rounded bg-white border border-gray-300 text-teal hover:border-teal hover:underline"
+                        >
+                          {code}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>
