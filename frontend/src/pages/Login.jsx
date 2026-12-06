@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuthContext } from '../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { ShieldCheckIcon } from '@heroicons/react/24/outline';
 import toast from 'react-hot-toast';
 
@@ -78,6 +78,11 @@ export default function Login() {
               <button onClick={handleConnect} className="w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-teal hover:bg-opacity-90">
                 Connect MetaMask Wallet
               </button>
+              <div className="mt-4 pt-4 border-t border-gray-100">
+                <Link to="/verify" className="text-sm font-medium text-teal hover:underline">
+                  Verify a medicine
+                </Link>
+              </div>
             </div>
           )}
 

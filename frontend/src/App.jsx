@@ -18,6 +18,8 @@ import BatchTracking from './pages/batches/BatchTracking';
 import Disputes from './pages/disputes/Disputes';
 import Schemes from './pages/schemes/Schemes';
 import Placeholder from './pages/Placeholder';
+import Verify from './pages/public/Verify';
+import TrackBatch from './pages/public/TrackBatch';
 import { Toaster } from 'react-hot-toast';
 
 function App() {
@@ -51,8 +53,9 @@ function App() {
         <Route path="/analytics" element={<ProtectedRoute><Layout><Placeholder name="Analytics" desc="Platform analytics" phase="6" /></Layout></ProtectedRoute>} />
         
         {/* Public Routes */}
-        <Route path="/verify" element={<Placeholder name="Public Verification" desc="Verify a drug via QR" phase="5" />} />
-        <Route path="/track/:batchNumber" element={<Placeholder name="Public Batch Track" desc="Track a specific batch" phase="5" />} />
+        <Route path="/verify" element={<Verify />} />
+        <Route path="/verify/:orderCode" element={<Verify />} />
+        <Route path="/track/:batchNumber" element={<TrackBatch />} />
       </Routes>
     </>
   );
