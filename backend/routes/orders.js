@@ -6,6 +6,44 @@ const requireRole = require('../middleware/requireRole');
 const qrService = require('../services/qr');
 const { validateTemperature } = require('../services/temperature');
 const { createOrderOnChain, confirmDeliveryOnChain } = require('../services/blockchain');
+const { relayDisputeOnChain } = require('../services/disputeRelayer');
+
+/**
+ * Look up the strictest (minimum) maximum allowed temperature (in Celsius) across cold-chain items in an order.
+ * Returns null if no cold-chain items exist.
+ */
+async function getOrderMaxTemp(client, orderId) {
+  const coldCheckRes = await client.query(
+    `SELECT MIN(p.max_temp_celsius) as max_temp
+     FROM order_items oi
+     JOIN products p ON oi.material_sap_code = p.material_sap_code
+     WHERE oi.order_id = $1 AND p.requires_cold_chain = true`,
+    [orderId]
+  );
+  const raw = coldCheckRes.rows[0]?.max_temp;
+  return raw != null ? Number(raw) : null;
+}
+
+/**
+ * Insert an auto-generated dispute for an order if one does not already exist for that order and reason.
+ * Returns the inserted dispute row, or null if a duplicate already existed.
+ */
+async function insertAutoDisputeIfNotExists(client, order, reason, description) {
+  const existing = await client.query(
+    'SELECT id FROM disputes WHERE order_id = $1 AND reason = $2 LIMIT 1',
+    [order.id, reason]
+  );
+  if (existing.rows.length > 0) {
+    return null;
+  }
+
+  const insertRes = await client.query(
+    `INSERT INTO disputes (order_id, raised_by_sap_code, reason, description, status)
+     VALUES ($1, $2, $3, $4, 'OPEN') RETURNING *`,
+    [order.id, order.to_sap_code, reason, description]
+  );
+  return insertRes.rows[0];
+}
 
 // GET /:orderCode/qr — no auth needed (public QR endpoint)
 router.get('/:orderCode/qr', async (req, res) => {
@@ -57,6 +95,9 @@ router.post('/', requireRole(['ADMIN', 'CFA', 'DISTRIBUTOR', 'STOCKIST']), async
       );
     }
 
+    const maxTemp = await getOrderMaxTemp(client, order.id);
+    const maxTempThreshold = maxTemp != null ? maxTemp : 0;
+
     await client.query('COMMIT');
     res.status(201).json(order);
 
@@ -64,7 +105,7 @@ router.post('/', requireRole(['ADMIN', 'CFA', 'DISTRIBUTOR', 'STOCKIST']), async
     const itemsHash = require('ethers').keccak256(require('ethers').toUtf8Bytes(JSON.stringify(items || [])));
     createOrderOnChain(
       orderCode, fromSapCode, toSapCode, itemsHash,
-      totalAmount || 0, temperatureAtDispatch || 0, 8 // default max temp threshold
+      totalAmount || 0, temperatureAtDispatch || 0, maxTempThreshold
     ).then(async (result) => {
       if (result.success) {
         await db.query('UPDATE orders SET blockchain_tx_hash = $1, blockchain_status = $2 WHERE id = $3', [result.txHash, 'CONFIRMED', order.id]);
@@ -104,22 +145,10 @@ router.post('/:orderCode/confirm', async (req, res) => {
     const order = orderRes.rows[0];
 
     // Look up max temp from products for cold chain check
-    const coldCheckRes = await client.query(
-      `SELECT MAX(p.max_temp_celsius) as max_temp
-       FROM order_items oi
-       JOIN products p ON oi.material_sap_code = p.material_sap_code
-       WHERE oi.order_id = $1 AND p.requires_cold_chain = true`,
-      [order.id]
-    );
-    const maxTemp = coldCheckRes.rows[0] ? coldCheckRes.rows[0].max_temp : null;
+    const maxTemp = await getOrderMaxTemp(client, order.id);
     const tempCheck = validateTemperature(temperatureAtReceipt, maxTemp);
-    const newStatus = tempCheck.violation ? 'DISPUTED' : 'DELIVERED';
 
-    await client.query(
-      'UPDATE orders SET status = $1, temperature_at_receipt = $2, delivery_timestamp = NOW() WHERE id = $3',
-      [newStatus, temperatureAtReceipt, order.id]
-    );
-
+    const mismatchedItems = [];
     for (const item of (items || [])) {
       const matchRes = await client.query(
         'SELECT * FROM order_items WHERE order_id = $1 AND material_sap_code = $2',
@@ -127,21 +156,63 @@ router.post('/:orderCode/confirm', async (req, res) => {
       );
       if (matchRes.rows.length > 0) {
         const orderItem = matchRes.rows[0];
-        const mismatch = orderItem.quantity_dispatched - (item.quantityReceived || 0);
+        const qtyReceived = item.quantityReceived || 0;
+        const mismatch = orderItem.quantity_dispatched - qtyReceived;
         await client.query(
           'UPDATE order_items SET quantity_received = $1, quantity_mismatch = $2 WHERE id = $3',
           [item.quantityReceived, mismatch, orderItem.id]
         );
+        if (mismatch !== 0) {
+          mismatchedItems.push({
+            materialSapCode: orderItem.material_sap_code,
+            drugName: orderItem.drug_name,
+            dispatched: orderItem.quantity_dispatched,
+            received: qtyReceived,
+          });
+        }
       }
+    }
+
+    const hasQuantityMismatch = mismatchedItems.length > 0;
+    const newStatus = (tempCheck.violation || hasQuantityMismatch) ? 'DISPUTED' : 'DELIVERED';
+
+    await client.query(
+      'UPDATE orders SET status = $1, temperature_at_receipt = $2, delivery_timestamp = NOW() WHERE id = $3',
+      [newStatus, temperatureAtReceipt, order.id]
+    );
+
+    const autoDisputes = [];
+    if (tempCheck.violation) {
+      const coldDispute = await insertAutoDisputeIfNotExists(
+        client,
+        order,
+        'COLD_CHAIN_BREAK',
+        `Auto-raised: ${tempCheck.message}`
+      );
+      if (coldDispute) autoDisputes.push(coldDispute);
+    }
+
+    if (hasQuantityMismatch) {
+      const details = mismatchedItems
+        .map((m) => `${m.drugName} (${m.materialSapCode}): dispatched ${m.dispatched}, received ${m.received}`)
+        .join('; ');
+      const qtyDispute = await insertAutoDisputeIfNotExists(
+        client,
+        order,
+        'QUANTITY_MISMATCH',
+        `Auto-raised: Quantity mismatch on ${details}`
+      );
+      if (qtyDispute) autoDisputes.push(qtyDispute);
     }
 
     await client.query('COMMIT');
     res.json({ message: 'Order confirmed', status: newStatus, temperatureCheck: tempCheck });
 
-    // Fire-and-forget blockchain call
+    // Fire-and-forget blockchain calls (sequential to avoid nonce collisions on the relayer)
     const receivedItemsHash = require('ethers').keccak256(require('ethers').toUtf8Bytes(JSON.stringify(items || [])));
-    confirmDeliveryOnChain(orderCode, receivedItemsHash, temperatureAtReceipt || 0)
-      .then(async (result) => {
+    (async () => {
+      try {
+        const result = await confirmDeliveryOnChain(orderCode, receivedItemsHash, temperatureAtReceipt || 0);
         if (result.success) {
           await db.query('UPDATE orders SET blockchain_tx_hash = $1, blockchain_status = $2 WHERE id = $3', [result.txHash, 'CONFIRMED', order.id]);
           console.log(`[Chain] Confirm ${orderCode}: ${result.txHash}`);
@@ -149,10 +220,15 @@ router.post('/:orderCode/confirm', async (req, res) => {
           await db.query('UPDATE orders SET blockchain_status = $1, blockchain_error = $2 WHERE id = $3', ['FAILED', result.error, order.id]);
           console.warn(`[Chain] Confirm ${orderCode} failed: ${result.error}`);
         }
-      }).catch(async (err) => {
+      } catch (err) {
         await db.query('UPDATE orders SET blockchain_status = $1, blockchain_error = $2 WHERE id = $3', ['FAILED', err.message, order.id]).catch(() => {});
         console.error(`[Chain] Confirm ${orderCode} error:`, err.message);
-      });
+      }
+
+      for (const dispute of autoDisputes) {
+        await relayDisputeOnChain(dispute, orderCode);
+      }
+    })();
   } catch (error) {
     await client.query('ROLLBACK');
     console.error(error);
@@ -220,7 +296,13 @@ router.get('/:orderCode', async (req, res) => {
     }
 
     const order = orderRows[0];
-    const { rows: itemRows } = await db.query('SELECT * FROM order_items WHERE order_id = $1', [order.id]);
+    const { rows: itemRows } = await db.query(
+      `SELECT oi.*, p.max_temp_celsius, p.requires_cold_chain
+       FROM order_items oi
+       LEFT JOIN products p ON oi.material_sap_code = p.material_sap_code
+       WHERE oi.order_id = $1`,
+      [order.id]
+    );
     order.items = itemRows;
 
     res.json(order);

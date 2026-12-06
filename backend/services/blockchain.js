@@ -147,7 +147,21 @@ async function raiseDisputeOnChain(orderCode, reason, evidenceIpfsHash, raiserAd
   try {
     const tx = await contract.raiseDispute(orderCode, reason, evidenceIpfsHash || "", raiserAddress);
     const receipt = await tx.wait();
-    return { success: true, txHash: receipt.hash };
+
+    // Parse DisputeRaised event to get the on-chain numeric disputeId
+    let onChainDisputeId = null;
+    const iface = new ethers.Interface(['event DisputeRaised(uint256 indexed disputeId, string orderCode, string reason)']);
+    for (const log of receipt.logs) {
+      try {
+        const parsed = iface.parseLog({ topics: log.topics, data: log.data });
+        if (parsed && parsed.name === 'DisputeRaised') {
+          onChainDisputeId = Number(parsed.args.disputeId);
+          break;
+        }
+      } catch (e) { /* not this event */ }
+    }
+
+    return { success: true, txHash: receipt.hash, onChainDisputeId };
   } catch (err) {
     return { success: false, error: err.message };
   }

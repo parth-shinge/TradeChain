@@ -16,6 +16,7 @@ import {
   FireIcon,
 } from '@heroicons/react/24/outline';
 import toast from 'react-hot-toast';
+import { formatCurrency } from '../../utils/formatCurrency';
 import './Disputes.css';
 
 const REASONS = [
@@ -108,7 +109,7 @@ function RaiseDisputeModal({ onClose, onSubmitted, api, userSapCode }) {
             <option value="">Select an order…</option>
             {orders.map((o) => (
               <option key={o.order_code} value={o.order_code}>
-                {o.order_code} — ₹{o.total_amount} ({o.status})
+                {o.order_code} — {formatCurrency(o.total_amount)} ({o.status})
               </option>
             ))}
           </select>
@@ -384,7 +385,7 @@ function DisputeDetail({ dispute, onBack, onAction, api }) {
               </div>
               <div className="dispute-info-row">
                 <span className="dispute-info-label">Total Amount</span>
-                <span className="dispute-info-value">₹{orderData.total_amount}</span>
+                <span className="dispute-info-value">{formatCurrency(orderData.total_amount)}</span>
               </div>
               <div className="dispute-info-row">
                 <span className="dispute-info-label">Blockchain TX</span>

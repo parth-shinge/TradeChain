@@ -130,6 +130,7 @@ CREATE TABLE IF NOT EXISTS disputes (
   blockchain_tx_hash  TEXT,
   blockchain_status   TEXT DEFAULT 'PENDING',
   blockchain_error    TEXT,
+  blockchain_dispute_id INTEGER,
   created_at          TIMESTAMPTZ DEFAULT NOW(),
   resolved_at         TIMESTAMPTZ
 );

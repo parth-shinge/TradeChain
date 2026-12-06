@@ -5,6 +5,7 @@ import StatusBadge from '../../components/StatusBadge';
 import DataTable from '../../components/DataTable';
 import ColdChainAlert from '../../components/ColdChainAlert';
 import { BuildingOfficeIcon, TruckIcon, MapPinIcon, ShieldExclamationIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline';
+import { formatCurrency } from '../../utils/formatCurrency';
 
 export default function Dashboard() {
   const api = useApi();
@@ -61,7 +62,7 @@ export default function Dashboard() {
                 { header: 'Order Code', accessor: 'order_code' },
                 { header: 'From', accessor: 'from_sap_code' },
                 { header: 'To', accessor: 'to_sap_code' },
-                { header: 'Amount', cell: (row) => `$${row.total_amount}` },
+                { header: 'Amount', cell: (row) => formatCurrency(row.total_amount) },
                 { header: 'Status', cell: (row) => <StatusBadge status={row.status} /> }
               ]} 
               data={orders} 

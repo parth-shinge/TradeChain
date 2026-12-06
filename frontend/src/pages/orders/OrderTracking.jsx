@@ -5,6 +5,7 @@ import DataTable from '../../components/DataTable';
 import StatusBadge from '../../components/StatusBadge';
 import ColdChainAlert from '../../components/ColdChainAlert';
 import { ExclamationTriangleIcon } from '@heroicons/react/24/outline';
+import { formatCurrency } from '../../utils/formatCurrency';
 
 export default function OrderTracking() {
   const api = useApi();
@@ -65,7 +66,7 @@ export default function OrderTracking() {
             ) },
             { header: 'From', accessor: 'from_sap_code' },
             { header: 'To', accessor: 'to_sap_code' },
-            { header: 'Amount', cell: (row) => `$${row.total_amount}` },
+            { header: 'Amount', cell: (row) => formatCurrency(row.total_amount) },
             { header: 'Status', cell: (row) => <StatusBadge status={row.status} /> },
             { header: 'Temp Alert', cell: (row) => row.temperature_at_receipt > 8 ? <ExclamationTriangleIcon className="h-5 w-5 text-danger" /> : '-' },
             { header: 'Date', cell: (row) => new Date(row.created_at).toLocaleDateString() }

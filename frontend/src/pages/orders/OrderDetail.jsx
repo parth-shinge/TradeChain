@@ -7,6 +7,7 @@ import ExpiryBadge from '../../components/ExpiryBadge';
 import ColdChainAlert from '../../components/ColdChainAlert';
 import DataTable from '../../components/DataTable';
 import { QrCodeIcon, DocumentDuplicateIcon } from '@heroicons/react/24/outline';
+import { formatCurrency } from '../../utils/formatCurrency';
 
 export default function OrderDetail() {
   const { orderCode } = useParams();
@@ -28,7 +29,14 @@ export default function OrderDetail() {
   const isReceiver = user?.sap_code === order.to_sap_code;
   const showConfirm = order.status === 'DISPATCHED' && isReceiver;
 
-  const hasColdChainBreak = order.items?.some(item => item.max_temp_celsius && order.temperature_at_receipt > item.max_temp_celsius);
+  const coldChainLimits = (order.items || [])
+    .filter(item => item.requires_cold_chain && item.max_temp_celsius != null && !Number.isNaN(Number(item.max_temp_celsius)))
+    .map(item => Number(item.max_temp_celsius));
+  const strictestMaxTemp = coldChainLimits.length > 0 ? Math.min(...coldChainLimits) : null;
+  const hasColdChainBreak =
+    strictestMaxTemp !== null &&
+    order.temperature_at_receipt != null &&
+    Number(order.temperature_at_receipt) > strictestMaxTemp;
 
   return (
     <div className="space-y-6">
@@ -80,7 +88,7 @@ export default function OrderDetail() {
             { header: 'Qty Received', accessor: 'quantity_received' },
             { header: 'Mismatch', cell: (row) => row.quantity_mismatch > 0 ? <span className="text-danger font-bold">{row.quantity_mismatch}</span> : '-' },
             { header: 'Expiry', cell: (row) => row.expiry_date ? <ExpiryBadge date={row.expiry_date} /> : '-' },
-            { header: 'Amount', cell: (row) => `$${row.amount}` }
+            { header: 'Amount', cell: (row) => formatCurrency(row.amount) }
           ]} 
           data={order.items || []} 
         />
@@ -88,15 +96,26 @@ export default function OrderDetail() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-white p-6 rounded-lg shadow">
-          <h2 className="text-xl font-bold text-navy mb-4">Temperature Log</h2>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-xl font-bold text-navy">Temperature Log</h2>
+            {strictestMaxTemp !== null && (
+              <span className="text-sm font-medium px-2.5 py-1 rounded bg-blue-50 text-cold-blue border border-blue-200">
+                Max Allowed: {strictestMaxTemp}°C
+              </span>
+            )}
+          </div>
           <div className="flex justify-around items-center">
             <div className="text-center">
               <p className="text-sm text-gray-500">At Dispatch</p>
-              <p className="text-3xl font-bold text-cold-blue">{order.temperature_at_dispatch || '-'}°C</p>
+              <p className="text-3xl font-bold text-cold-blue">
+                {order.temperature_at_dispatch != null ? `${order.temperature_at_dispatch}°C` : '-'}
+              </p>
             </div>
             <div className="text-center">
               <p className="text-sm text-gray-500">At Receipt</p>
-              <p className={`text-3xl font-bold ${hasColdChainBreak ? 'text-danger' : 'text-cold-blue'}`}>{order.temperature_at_receipt || '-'}°C</p>
+              <p className={`text-3xl font-bold ${hasColdChainBreak ? 'text-danger' : 'text-cold-blue'}`}>
+                {order.temperature_at_receipt != null ? `${order.temperature_at_receipt}°C` : '-'}
+              </p>
             </div>
           </div>
         </div>

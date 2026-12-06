@@ -3,6 +3,7 @@ import { useApi } from '../../hooks/useApi';
 import { useAuthContext } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { formatCurrency } from '../../utils/formatCurrency';
 
 export default function CreateOrder() {
   const api = useApi();
@@ -10,6 +11,7 @@ export default function CreateOrder() {
   const navigate = useNavigate();
 
   const [users, setUsers] = useState([]);
+  const [recipientsError, setRecipientsError] = useState('');
   const [products, setProducts] = useState([]);
   const [form, setForm] = useState({
     toSapCode: '',
@@ -28,20 +30,17 @@ export default function CreateOrder() {
   });
 
   useEffect(() => {
-    // Only load users for destination
-    api.get('/users').then(res => {
-       const allowedRoles = {
-         'ADMIN': ['CFA'],
-         'CFA': ['DISTRIBUTOR'],
-         'DISTRIBUTOR': ['STOCKIST'],
-         'STOCKIST': ['PHARMACY']
-       };
-       const targets = allowedRoles[user?.role] || [];
-       setUsers(res.data.filter(u => targets.includes(u.role)));
-    }).catch(console.error);
+    if (!user) return;
+    setRecipientsError('');
+    api.get('/users/recipients')
+      .then(res => setUsers(res.data))
+      .catch(err => {
+        console.error(err);
+        setRecipientsError(err.response?.data?.error || 'Failed to load recipients');
+      });
 
     api.get('/products').then(res => setProducts(res.data)).catch(console.error);
-  }, [user]);
+  }, [user, api]);
 
   const addItem = () => {
     if (!currentItem.materialSapCode || currentItem.quantityDispatched <= 0) return;
@@ -57,10 +56,16 @@ export default function CreateOrder() {
     e.preventDefault();
     if (form.items.length === 0) return toast.error('Add at least one item');
     try {
+      const orderLevelByRole = {
+        ADMIN: 'PRIMARY',
+        CFA: 'PRIMARY',
+        DISTRIBUTOR: 'SECONDARY',
+        STOCKIST: 'TERTIARY',
+      };
       const payload = {
         orderCode: 'TC-' + Date.now().toString().slice(-6),
         fromSapCode: user?.sap_code,
-        orderLevel: 'PRIMARY',
+        orderLevel: orderLevelByRole[user?.role] || 'PRIMARY',
         totalAmount: form.items.reduce((sum, item) => sum + parseFloat(item.amount), 0),
         ...form
       };
@@ -72,10 +77,24 @@ export default function CreateOrder() {
     }
   };
 
+  const coldChainLimits = form.items
+    .map(it => products.find(p => p.material_sap_code === it.materialSapCode))
+    .filter(p => p?.requires_cold_chain && p.max_temp_celsius != null && !Number.isNaN(Number(p.max_temp_celsius)))
+    .map(p => Number(p.max_temp_celsius));
+  const strictestMaxTemp = coldChainLimits.length > 0 ? Math.min(...coldChainLimits) : null;
+  const dispatchTempNum = form.temperatureAtDispatch === '' ? NaN : Number(form.temperatureAtDispatch);
+  const isDispatchTempExceeded = strictestMaxTemp !== null && !Number.isNaN(dispatchTempNum) && dispatchTempNum > strictestMaxTemp;
+
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <h1 className="text-2xl font-bold text-navy">Create Dispatch Order</h1>
-      
+
+      {recipientsError && (
+        <div className="bg-red-50 border border-danger text-danger px-4 py-3 rounded-md text-sm">
+          {recipientsError}
+        </div>
+      )}
+
       <form onSubmit={handleSubmit} className="bg-white p-6 rounded-lg shadow space-y-6">
         <div>
           <h2 className="text-lg font-semibold border-b pb-2 mb-4">1. Destination Details</h2>
@@ -96,8 +115,27 @@ export default function CreateOrder() {
               <input required type="date" className="mt-1 block w-full border border-gray-300 rounded-md py-2 px-3" value={form.saleDate} onChange={e => setForm({...form, saleDate: e.target.value})} />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700">Dispatch Temp (°C)</label>
-              <input required type="number" step="0.1" className="mt-1 block w-full border border-gray-300 rounded-md py-2 px-3" value={form.temperatureAtDispatch} onChange={e => setForm({...form, temperatureAtDispatch: parseFloat(e.target.value)})} />
+              <label className="block text-sm font-medium text-gray-700">
+                Dispatch Temp (°C)
+                {strictestMaxTemp !== null && (
+                  <span className="ml-2 text-xs font-semibold text-cold-blue">
+                    (Max allowed: {strictestMaxTemp}°C)
+                  </span>
+                )}
+              </label>
+              <input
+                required
+                type="number"
+                step="0.1"
+                className={`mt-1 block w-full border rounded-md py-2 px-3 ${isDispatchTempExceeded ? 'border-danger bg-red-50 text-danger font-semibold' : 'border-gray-300'}`}
+                value={form.temperatureAtDispatch}
+                onChange={e => setForm({...form, temperatureAtDispatch: e.target.value === '' ? '' : parseFloat(e.target.value)})}
+              />
+              {isDispatchTempExceeded && (
+                <p className="mt-1 text-xs text-danger font-medium">
+                  ⚠ Warning: Dispatch temperature ({dispatchTempNum}°C) exceeds the cold-chain limit ({strictestMaxTemp}°C).
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -134,7 +172,7 @@ export default function CreateOrder() {
                     <tr key={i}>
                       <td className="px-4 py-2 text-sm">{it.drugName}</td>
                       <td className="px-4 py-2 text-sm">{it.quantityDispatched}</td>
-                      <td className="px-4 py-2 text-sm">${it.amount}</td>
+                      <td className="px-4 py-2 text-sm">{formatCurrency(it.amount)}</td>
                     </tr>
                   ))}
                 </tbody>

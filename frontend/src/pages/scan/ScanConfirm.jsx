@@ -57,6 +57,13 @@ export default function ScanConfirm() {
     } catch (e) { toast.error('Confirmation failed'); }
   };
 
+  const coldChainLimits = (order?.items || [])
+    .filter(it => it.requires_cold_chain && it.max_temp_celsius != null && !Number.isNaN(Number(it.max_temp_celsius)))
+    .map(it => Number(it.max_temp_celsius));
+  const strictestMaxTemp = coldChainLimits.length > 0 ? Math.min(...coldChainLimits) : null;
+  const receiptTempNum = tempReceipt === '' ? NaN : Number(tempReceipt);
+  const isReceiptTempExceeded = strictestMaxTemp !== null && !Number.isNaN(receiptTempNum) && receiptTempNum > strictestMaxTemp;
+
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <h1 className="text-2xl font-bold text-navy">Scan & Confirm Delivery</h1>
@@ -99,8 +106,27 @@ export default function ScanConfirm() {
           </div>
 
           <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-1">Temperature at Receipt (°C)</label>
-            <input required type="number" step="0.1" className="border border-gray-300 rounded-md py-2 px-3 w-48 text-lg font-bold" value={tempReceipt} onChange={e => setTempReceipt(e.target.value)} />
+            <label className="block text-sm font-semibold text-gray-700 mb-1">
+              Temperature at Receipt (°C)
+              {strictestMaxTemp !== null && (
+                <span className="ml-2 text-xs font-semibold text-cold-blue">
+                  (Max allowed: {strictestMaxTemp}°C)
+                </span>
+              )}
+            </label>
+            <input
+              required
+              type="number"
+              step="0.1"
+              className={`border rounded-md py-2 px-3 w-48 text-lg font-bold ${isReceiptTempExceeded ? 'border-danger bg-red-50 text-danger' : 'border-gray-300'}`}
+              value={tempReceipt}
+              onChange={e => setTempReceipt(e.target.value)}
+            />
+            {isReceiptTempExceeded && (
+              <p className="mt-1 text-sm text-danger font-medium">
+                ⚠ Warning: Receipt temperature ({receiptTempNum}°C) exceeds the cold-chain limit ({strictestMaxTemp}°C).
+              </p>
+            )}
           </div>
 
           <button onClick={handleConfirm} className="w-full bg-mint text-white py-3 rounded-md font-bold text-lg shadow hover:bg-opacity-90">
