@@ -9,9 +9,11 @@ export function useAuth() {
   const login = async () => {
     const { address, signature, message } = await connect();
     const res = await axios.post('http://localhost:3001/api/auth/verify', { walletAddress: address, signature, message });
-    setUser(res.data);
+    const { user: verifiedUser, token } = res.data;
+    localStorage.setItem('token', token);
     localStorage.setItem('walletAddress', address);
-    return res.data;
+    setUser(verifiedUser);
+    return verifiedUser;
   };
 
   const register = async (data) => {
@@ -27,11 +29,11 @@ export function useAuth() {
   };
 
   const checkAuth = async () => {
-    const address = localStorage.getItem('walletAddress');
-    if (!address) return null;
+    const token = localStorage.getItem('token');
+    if (!token) return null;
     try {
       const res = await axios.get('http://localhost:3001/api/auth/me', {
-        headers: { 'x-wallet-address': address }
+        headers: { Authorization: `Bearer ${token}` }
       });
       setUser(res.data);
       return res.data;

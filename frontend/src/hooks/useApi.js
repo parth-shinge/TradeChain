@@ -9,9 +9,9 @@ const api = axios.create({
 let onUnauthorized = null;
 
 api.interceptors.request.use((config) => {
-  const address = localStorage.getItem('walletAddress');
-  if (address) {
-    config.headers['x-wallet-address'] = address;
+  const token = localStorage.getItem('token');
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
@@ -20,6 +20,7 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
+      localStorage.removeItem('token');
       localStorage.removeItem('walletAddress');
       if (onUnauthorized) {
         onUnauthorized();

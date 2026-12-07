@@ -3,6 +3,11 @@ const router = express.Router();
 const db = require('../services/db');
 const auth = require('../middleware/auth');
 const { ethers } = require('ethers');
+const jwt = require('jsonwebtoken');
+
+const AUTH_MESSAGE_PREFIX = 'Sign this message to authenticate with TradeChain. Timestamp: ';
+const MAX_MESSAGE_AGE_MS = 5 * 60 * 1000;
+const MAX_FUTURE_SKEW_MS = 60 * 1000;
 
 // POST /verify
 router.post('/verify', async (req, res) => {
@@ -11,6 +16,21 @@ router.post('/verify', async (req, res) => {
         
         if (!walletAddress || !signature || !message) {
             return res.status(400).json({ error: 'Missing authentication fields' });
+        }
+
+        if (typeof message !== 'string' || !message.startsWith(AUTH_MESSAGE_PREFIX)) {
+            return res.status(401).json({ error: 'Invalid authentication message format' });
+        }
+
+        const timestampStr = message.slice(AUTH_MESSAGE_PREFIX.length).trim();
+        const timestampMs = Date.parse(timestampStr);
+        if (!timestampStr || Number.isNaN(timestampMs)) {
+            return res.status(401).json({ error: 'Invalid authentication message timestamp' });
+        }
+
+        const nowMs = Date.now();
+        if (nowMs - timestampMs > MAX_MESSAGE_AGE_MS || timestampMs - nowMs > MAX_FUTURE_SKEW_MS) {
+            return res.status(401).json({ error: 'Authentication message timestamp expired or out of range' });
         }
 
         try {
@@ -27,15 +47,22 @@ router.post('/verify', async (req, res) => {
         }
         
         const result = await db.query(
-            'SELECT * FROM users WHERE wallet_address = $1',
+            'SELECT * FROM users WHERE LOWER(wallet_address) = LOWER($1)',
             [walletAddress]
         );
         
         if (result.rows.length === 0) {
             return res.status(404).json({ error: 'User not found' });
         }
+
+        const user = result.rows[0];
+        const token = jwt.sign(
+            { sub: user.id, role: user.role, sap_code: user.sap_code },
+            process.env.JWT_SECRET,
+            { expiresIn: '8h' }
+        );
         
-        res.json(result.rows[0]);
+        res.json({ user, token });
     } catch (error) {
         console.error('Error verifying user:', error);
         res.status(500).json({ error: 'Internal server error' });

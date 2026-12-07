@@ -15,7 +15,7 @@ export function useWallet() {
     const signer = await provider.getSigner();
     const address = await signer.getAddress();
     
-    const message = "Sign this message to authenticate with TradeChain.";
+    const message = `Sign this message to authenticate with TradeChain. Timestamp: ${new Date().toISOString()}`;
     const signature = await signer.signMessage(message);
     
     return { address, signature, message };

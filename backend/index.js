@@ -1,4 +1,11 @@
 require('dotenv').config();
+
+const jwtSecret = process.env.JWT_SECRET;
+if (!jwtSecret || jwtSecret.length < 32) {
+    console.error('FATAL: JWT_SECRET environment variable is missing or shorter than 32 characters.');
+    process.exit(1);
+}
+
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
