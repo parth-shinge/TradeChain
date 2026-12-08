@@ -73,13 +73,23 @@ router.post('/verify', async (req, res) => {
 router.post('/register', async (req, res) => {
     try {
         const { walletAddress, sapCode, sapName, role, drugLicenseNo, mobileNo, city, region } = req.body;
+
+        if (!walletAddress || !ethers.isAddress(walletAddress)) {
+            return res.status(400).json({ error: 'Invalid wallet address' });
+        }
+        if (!sapCode || !String(sapCode).trim() || !sapName || !String(sapName).trim()) {
+            return res.status(400).json({ error: 'sapCode and sapName are required' });
+        }
+        if (role === 'ADMIN') {
+            return res.status(403).json({ error: 'Cannot register as ADMIN' });
+        }
         
         const query = `
             INSERT INTO users (wallet_address, sap_code, sap_name, role, drug_license_no, mobile_no, city, region, approved)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false)
             RETURNING *
         `;
-        const values = [walletAddress, sapCode, sapName, role, drugLicenseNo, mobileNo, city, region];
+        const values = [walletAddress, String(sapCode).trim(), String(sapName).trim(), role, drugLicenseNo, mobileNo, city, region];
         
         const result = await db.query(query, values);
         res.status(201).json(result.rows[0]);

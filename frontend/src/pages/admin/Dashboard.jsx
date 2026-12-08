@@ -97,7 +97,7 @@ export default function Dashboard() {
           <div className="flex items-center justify-between gap-3 mb-4">
             <h2 className="text-lg font-semibold text-navy flex items-center gap-2">
               <SparklesIcon className="w-5 h-5 text-teal" />
-              Claude AI Alerts
+              AI Alerts
             </h2>
             <button
               type="button"

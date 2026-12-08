@@ -3,9 +3,19 @@ const router = express.Router();
 const db = require('../services/db');
 const auth = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const path = require('path');
 const multer = require('multer');
 const { parseCSV, groupByBill } = require('../services/csv-parser');
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (path.extname(file.originalname || '').toLowerCase() === '.csv') {
+      return cb(null, true);
+    }
+    return cb(new Error('Only .csv files are allowed'));
+  },
+});
 const crypto = require('crypto');
 
 router.use(auth);

@@ -118,7 +118,7 @@ async function buildAnomalySummary() {
 
 // POST /anomaly
 router.post('/anomaly', async (req, res) => {
-  if (!process.env.ANTHROPIC_API_KEY || !process.env.ANTHROPIC_API_KEY.trim()) {
+  if (!process.env.GEMINI_API_KEY || !process.env.GEMINI_API_KEY.trim()) {
     return res.status(503).json({ error: 'AI not configured' });
   }
 
@@ -136,6 +136,9 @@ router.post('/anomaly', async (req, res) => {
     if (err.statusCode === 503) {
       return res.status(503).json({ error: 'AI not configured' });
     }
+    if (err.statusCode === 429) {
+      return res.status(429).json({ error: err.message || 'AI rate limit reached, try again in a minute' });
+    }
     if (err.statusCode === 502) {
       console.error('Claude anomaly unavailable:', err.cause?.message || err.message);
       return res.status(502).json({ error: 'AI analysis unavailable' });
@@ -146,39 +149,18 @@ router.post('/anomaly', async (req, res) => {
 });
 
 // POST /route-summary
-router.post('/route-summary', async (req, res) => {
-  try {
-    const result = await claudeService.routeSummary(req.body);
-    await logCall('route-summary', req.body, result);
-    res.json(result);
-  } catch (err) {
-    console.error('Claude route-summary error:', err);
-    res.status(500).json({ error: 'Route summary failed' });
-  }
+router.post('/route-summary', (req, res) => {
+  res.status(501).json({ error: 'Not implemented' });
 });
 
 // POST /expiry-risk
-router.post('/expiry-risk', async (req, res) => {
-  try {
-    const result = await claudeService.expiryRisk(req.body);
-    await logCall('expiry-risk', req.body, result);
-    res.json(result);
-  } catch (err) {
-    console.error('Claude expiry-risk error:', err);
-    res.status(500).json({ error: 'Expiry risk analysis failed' });
-  }
+router.post('/expiry-risk', (req, res) => {
+  res.status(501).json({ error: 'Not implemented' });
 });
 
 // POST /demand-forecast
-router.post('/demand-forecast', async (req, res) => {
-  try {
-    const result = await claudeService.demandForecast(req.body);
-    await logCall('demand-forecast', req.body, result);
-    res.json(result);
-  } catch (err) {
-    console.error('Claude demand-forecast error:', err);
-    res.status(500).json({ error: 'Demand forecast failed' });
-  }
+router.post('/demand-forecast', (req, res) => {
+  res.status(501).json({ error: 'Not implemented' });
 });
 
 module.exports = router;

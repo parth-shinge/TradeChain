@@ -6,26 +6,9 @@ const QRCode = require("qrcode");
  * @param {Array} items - Array of order items
  * @returns {object} QR payload
  */
-function buildQRPayload(order, items) {
+function buildQRPayload(order) {
   return {
     order_code: order.order_code,
-    bill_number: order.bill_number || "",
-    from_sap: order.from_sap_code,
-    from_name: order.from_name || "",
-    to_sap: order.to_sap_code,
-    to_name: order.to_name || "",
-    items: (items || []).map((item) => ({
-      material_sap: item.material_sap_code,
-      name: item.drug_name,
-      batch: item.batch_number || "",
-      qty: item.quantity_dispatched,
-      expiry: item.expiry_date || "",
-      requires_cold_chain: item.requires_cold_chain || false,
-    })),
-    dispatch_date: order.sale_date || new Date().toISOString().split("T")[0],
-    temperature_at_dispatch: order.temperature_at_dispatch || null,
-    total_amount: parseFloat(order.total_amount) || 0,
-    blockchain_tx: order.blockchain_tx_hash || "",
   };
 }
 

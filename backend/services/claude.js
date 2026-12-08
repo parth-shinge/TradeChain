@@ -1,4 +1,4 @@
-const Anthropic = require('@anthropic-ai/sdk');
+const { GoogleGenAI } = require('@google/genai');
 
 const VALID_SEVERITIES = new Set(['HIGH', 'MEDIUM', 'LOW']);
 
@@ -82,20 +82,23 @@ function parseAndValidateAnomalyResponse(rawText) {
 }
 
 /**
- * Detect anomalies in supply chain data using the Anthropic Claude API.
+ * Detect anomalies in supply chain data using the Google Gemini API.
  * @param {object} summary - Compact, sanitized supply chain summary from DB
  * @returns {Promise<{ alerts: Array, tokensUsed: number, model: string }>}
  */
 async function anomalyDetection(summary) {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || !apiKey.trim()) {
     const err = new Error('AI not configured');
     err.statusCode = 503;
     throw err;
   }
 
-  const model = (process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-5').trim();
-  const client = new Anthropic({ apiKey: apiKey.trim(), timeout: 30000 });
+  const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
+  const client = new GoogleGenAI({
+    apiKey: apiKey.trim(),
+    httpOptions: { timeout: 30000 },
+  });
 
   const systemPrompt = [
     'You are a pharmaceutical supply chain anomaly analyst for TradeChain.',
@@ -111,30 +114,32 @@ async function anomalyDetection(summary) {
 
   const userPrompt = `Supply chain summary:\n${JSON.stringify(summary)}`;
 
-  let message;
+  let response;
   try {
-    message = await client.messages.create(
-      {
-        model,
-        max_tokens: 1000,
-        system: systemPrompt,
-        messages: [{ role: 'user', content: userPrompt }],
+    response = await client.models.generateContent({
+      model,
+      contents: userPrompt,
+      config: {
+        systemInstruction: systemPrompt,
+        responseMimeType: 'application/json',
+        maxOutputTokens: 4096,
       },
-      { timeout: 30000 }
-    );
+    });
   } catch (err) {
+    const status = err?.status ?? err?.statusCode;
+    if (status === 429) {
+      const rateErr = new Error('AI rate limit reached, try again in a minute');
+      rateErr.statusCode = 429;
+      rateErr.cause = err;
+      throw rateErr;
+    }
     const apiErr = new Error('AI analysis unavailable');
     apiErr.statusCode = 502;
     apiErr.cause = err;
     throw apiErr;
   }
 
-  const text = Array.isArray(message.content)
-    ? message.content
-        .filter((block) => block && block.type === 'text' && typeof block.text === 'string')
-        .map((block) => block.text)
-        .join('\n')
-    : '';
+  const text = typeof response?.text === 'string' ? response.text : '';
 
   let parsed;
   try {
@@ -146,8 +151,9 @@ async function anomalyDetection(summary) {
     throw parseErr;
   }
 
-  const tokensUsed = message.usage
-    ? (message.usage.input_tokens || 0) + (message.usage.output_tokens || 0)
+  const usage = response?.usageMetadata;
+  const tokensUsed = usage
+    ? usage.totalTokenCount ?? ((usage.promptTokenCount || 0) + (usage.candidatesTokenCount || 0))
     : 0;
 
   return {
@@ -189,7 +195,7 @@ async function routeSummary(data) {
       ],
     },
     generatedAt: new Date().toISOString(),
-    note: "PLACEHOLDER — will use Anthropic Claude API in Phase 6",
+    note: "PLACEHOLDER — will use Google Gemini API in Phase 6",
   };
 }
 
@@ -222,7 +228,7 @@ async function expiryRisk(data) {
       },
     ],
     generatedAt: new Date().toISOString(),
-    note: "PLACEHOLDER — will use Anthropic Claude API in Phase 6",
+    note: "PLACEHOLDER — will use Google Gemini API in Phase 6",
   };
 }
 
@@ -256,7 +262,7 @@ async function demandForecast(data) {
       ],
     },
     generatedAt: new Date().toISOString(),
-    note: "PLACEHOLDER — will use Anthropic Claude API in Phase 6",
+    note: "PLACEHOLDER — will use Google Gemini API in Phase 6",
   };
 }
 

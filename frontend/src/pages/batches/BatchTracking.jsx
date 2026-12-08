@@ -53,8 +53,8 @@ export default function BatchTracking() {
             <DataTable 
               columns={[
                 { header: 'Order Code', accessor: 'order_code' },
-                { header: 'From SAP', accessor: 'from_sap_code' },
-                { header: 'To SAP', accessor: 'to_sap_code' },
+                { header: 'From', accessor: 'from_name' },
+                { header: 'To', accessor: 'to_name' },
                 { header: 'Status', cell: (row) => <StatusBadge status={row.status} /> },
                 { header: 'Qty', accessor: 'quantity_dispatched' },
                 { header: 'Date', cell: (row) => new Date(row.created_at).toLocaleDateString() }

@@ -50,8 +50,8 @@ router.get('/', async (req, res) => {
     const params = [];
     const conditions = [];
 
-    // Default: only active. ?all=true bypasses this (admin "All Schemes" table)
-    if (all !== 'true') {
+    // Default: only active. ?all=true bypasses this only for ADMIN (admin "All Schemes" table)
+    if (!(all === 'true' && req.user.role === 'ADMIN')) {
       conditions.push('is_active = true');
     }
 

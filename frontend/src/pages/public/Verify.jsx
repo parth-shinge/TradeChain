@@ -373,7 +373,7 @@ export default function Verify() {
                 <div className="space-y-3">
                   {data.items.map((item, idx) => (
                     <div
-                      key={`${item.material_sap_code}-${item.batch_number || idx}`}
+                      key={`${item.drug_name}-${item.batch_number || idx}`}
                       className="p-4 rounded-lg border border-gray-200 bg-light flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
                     >
                       <div>

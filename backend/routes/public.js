@@ -40,8 +40,7 @@ router.get('/verify/:orderCode', async (req, res) => {
     const order = orderRes.rows[0];
 
     const itemsRes = await db.query(`
-      SELECT oi.material_sap_code,
-             oi.drug_name,
+      SELECT oi.drug_name,
              oi.batch_number,
              oi.quantity_dispatched,
              oi.quantity_received,
@@ -125,7 +124,6 @@ router.get('/batch/:batchNumber', async (req, res) => {
              b.blockchain_tx_hash,
              b.created_at,
              p.drug_name,
-             p.material_sap_code,
              p.category,
              p.requires_cold_chain,
              p.max_temp_celsius
@@ -139,8 +137,6 @@ router.get('/batch/:batchNumber', async (req, res) => {
       SELECT
         o.order_code,
         o.status,
-        o.from_sap_code,
-        o.to_sap_code,
         ufrom.sap_name AS from_name,
         ufrom.role AS from_role,
         uto.sap_name AS to_name,

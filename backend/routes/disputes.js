@@ -51,14 +51,23 @@ router.use(auth);
 router.get('/order/:orderCode', async (req, res) => {
   try {
     const { orderCode } = req.params;
-    const query = `
-      SELECT d.*
-      FROM disputes d
-      JOIN orders o ON d.order_id = o.id
-      WHERE o.order_code = $1
-      ORDER BY d.created_at DESC
-    `;
-    const { rows } = await db.query(query, [orderCode]);
+    const orderRes = await db.query(
+      'SELECT id, from_sap_code, to_sap_code FROM orders WHERE order_code = $1',
+      [orderCode]
+    );
+    if (orderRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+
+    const order = orderRes.rows[0];
+    if (req.user.role !== 'ADMIN' && req.user.sap_code !== order.from_sap_code && req.user.sap_code !== order.to_sap_code) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    const { rows } = await db.query(
+      'SELECT * FROM disputes WHERE order_id = $1 ORDER BY created_at DESC',
+      [order.id]
+    );
     res.json(rows);
   } catch (error) {
     console.error(error);
@@ -96,12 +105,17 @@ router.post('/', requireRole(['CFA', 'DISTRIBUTOR', 'STOCKIST', 'PHARMACY']), as
     const { orderCode, reason, description, evidenceIpfsHash } = req.body;
     const { sap_code } = req.user;
 
-    const orderRes = await db.query('SELECT id FROM orders WHERE order_code = $1', [orderCode]);
+    const orderRes = await db.query('SELECT id, from_sap_code, to_sap_code FROM orders WHERE order_code = $1', [orderCode]);
     if (orderRes.rows.length === 0) {
       return res.status(404).json({ error: 'Order not found' });
     }
 
-    const orderId = orderRes.rows[0].id;
+    const order = orderRes.rows[0];
+    if (sap_code !== order.from_sap_code && sap_code !== order.to_sap_code) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    const orderId = order.id;
 
     const insertRes = await db.query(
       `INSERT INTO disputes (order_id, raised_by_sap_code, reason, description, evidence_ipfs_hash, status)

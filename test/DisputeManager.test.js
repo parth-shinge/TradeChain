@@ -50,48 +50,48 @@ describe("DisputeManager", function () {
 
     describe("raiseDispute", function () {
         it("2. raiseDispute by CFA - succeeds", async function () {
-            const tx = await disputeManager.connect(cfa).raiseDispute("ORD-1", "QUANTITY_MISMATCH", "ipfs://hash1");
+            const tx = await disputeManager.connect(cfa).raiseDispute("ORD-1", "QUANTITY_MISMATCH", "ipfs://hash1", cfa.address);
             await expect(tx).to.emit(disputeManager, "DisputeRaised").withArgs(1, "ORD-1", "QUANTITY_MISMATCH");
         });
 
         it("3. raiseDispute by DISTRIBUTOR - succeeds", async function () {
-            const tx = await disputeManager.connect(distributor).raiseDispute("ORD-2", "DAMAGED", "ipfs://hash2");
+            const tx = await disputeManager.connect(distributor).raiseDispute("ORD-2", "DAMAGED", "ipfs://hash2", distributor.address);
             await expect(tx).to.emit(disputeManager, "DisputeRaised").withArgs(1, "ORD-2", "DAMAGED");
         });
 
         it("4. raiseDispute by STOCKIST - succeeds", async function () {
-            const tx = await disputeManager.connect(stockist).raiseDispute("ORD-3", "EXPIRED", "ipfs://hash3");
+            const tx = await disputeManager.connect(stockist).raiseDispute("ORD-3", "EXPIRED", "ipfs://hash3", stockist.address);
             await expect(tx).to.emit(disputeManager, "DisputeRaised").withArgs(1, "ORD-3", "EXPIRED");
         });
 
         it("5. raiseDispute by PHARMACY - succeeds", async function () {
-            const tx = await disputeManager.connect(pharmacy).raiseDispute("ORD-4", "WRONG_PRODUCT", "ipfs://hash4");
+            const tx = await disputeManager.connect(pharmacy).raiseDispute("ORD-4", "WRONG_PRODUCT", "ipfs://hash4", pharmacy.address);
             await expect(tx).to.emit(disputeManager, "DisputeRaised").withArgs(1, "ORD-4", "WRONG_PRODUCT");
         });
 
         it("6. raiseDispute by ADMIN - REVERTS", async function () {
-            await expect(disputeManager.connect(admin).raiseDispute("ORD-5", "DAMAGED", "ipfs://hash5"))
+            await expect(disputeManager.connect(admin).raiseDispute("ORD-5", "DAMAGED", "ipfs://hash5", admin.address))
                 .to.be.revertedWith("DisputeManager: admin cannot raise disputes");
         });
 
         it("7. raiseDispute by unregistered user - REVERTS", async function () {
-            await expect(disputeManager.connect(unregistered).raiseDispute("ORD-6", "DAMAGED", "ipfs://hash6"))
-                .to.be.revertedWith("DisputeManager: caller not registered");
+            await expect(disputeManager.connect(unregistered).raiseDispute("ORD-6", "DAMAGED", "ipfs://hash6", unregistered.address))
+                .to.be.revertedWith("DisputeManager: raiser not registered");
         });
 
         it("8. raiseDispute with empty order code - REVERTS", async function () {
-            await expect(disputeManager.connect(cfa).raiseDispute("", "DAMAGED", "ipfs://hash7"))
+            await expect(disputeManager.connect(cfa).raiseDispute("", "DAMAGED", "ipfs://hash7", cfa.address))
                 .to.be.revertedWith("DisputeManager: empty order code");
         });
 
         it("9. raiseDispute with empty reason - REVERTS", async function () {
-            await expect(disputeManager.connect(cfa).raiseDispute("ORD-8", "", "ipfs://hash8"))
+            await expect(disputeManager.connect(cfa).raiseDispute("ORD-8", "", "ipfs://hash8", cfa.address))
                 .to.be.revertedWith("DisputeManager: empty reason");
         });
 
         it("10. Dispute ID auto-increments starting at 1", async function () {
-            await disputeManager.connect(cfa).raiseDispute("ORD-9", "REASON1", "hash9");
-            await disputeManager.connect(distributor).raiseDispute("ORD-10", "REASON2", "hash10");
+            await disputeManager.connect(cfa).raiseDispute("ORD-9", "REASON1", "hash9", cfa.address);
+            await disputeManager.connect(distributor).raiseDispute("ORD-10", "REASON2", "hash10", distributor.address);
             
             const dispute1 = await disputeManager.getDispute(1);
             const dispute2 = await disputeManager.getDispute(2);
@@ -99,11 +99,41 @@ describe("DisputeManager", function () {
             expect(dispute1.disputeId).to.equal(1);
             expect(dispute2.disputeId).to.equal(2);
         });
+
+        it("a. registered non-admin raises a dispute for themselves - succeeds", async function () {
+            const tx = await disputeManager.connect(cfa).raiseDispute("ORD-SELF", "DAMAGED", "ipfs://self", cfa.address);
+            await expect(tx).to.emit(disputeManager, "DisputeRaised").withArgs(1, "ORD-SELF", "DAMAGED");
+            const dispute = await disputeManager.getDispute(1);
+            expect(dispute.raisedBy).to.equal(cfa.address);
+        });
+
+        it("b. admin relays a dispute for a registered non-admin - succeeds and stores real user", async function () {
+            const tx = await disputeManager.connect(admin).raiseDispute("ORD-RELAY", "DAMAGED", "ipfs://relay", pharmacy.address);
+            await expect(tx).to.emit(disputeManager, "DisputeRaised").withArgs(1, "ORD-RELAY", "DAMAGED");
+            const dispute = await disputeManager.getDispute(1);
+            expect(dispute.raisedBy).to.equal(pharmacy.address);
+            expect(dispute.raisedBy).to.not.equal(admin.address);
+        });
+
+        it("c. non-admin passes another user's address as _raiser - REVERTS", async function () {
+            await expect(disputeManager.connect(cfa).raiseDispute("ORD-OTHER", "DAMAGED", "ipfs://other", distributor.address))
+                .to.be.revertedWith("DisputeManager: caller must be raiser or admin");
+        });
+
+        it("d. admin passes their own address as _raiser - REVERTS", async function () {
+            await expect(disputeManager.connect(admin).raiseDispute("ORD-ADMIN-SELF", "DAMAGED", "ipfs://admin", admin.address))
+                .to.be.revertedWith("DisputeManager: admin cannot raise disputes");
+        });
+
+        it("e. unregistered raiser (relayed by admin) - REVERTS", async function () {
+            await expect(disputeManager.connect(admin).raiseDispute("ORD-UNREG", "DAMAGED", "ipfs://unreg", unregistered.address))
+                .to.be.revertedWith("DisputeManager: raiser not registered");
+        });
     });
 
     describe("getDispute", function () {
         beforeEach(async function () {
-            await disputeManager.connect(cfa).raiseDispute("ORD-TEST", "TEST_REASON", "TEST_HASH");
+            await disputeManager.connect(cfa).raiseDispute("ORD-TEST", "TEST_REASON", "TEST_HASH", cfa.address);
         });
 
         it("11. getDispute returns correct full struct", async function () {
@@ -127,7 +157,7 @@ describe("DisputeManager", function () {
 
     describe("resolveDispute", function () {
         beforeEach(async function () {
-            await disputeManager.connect(cfa).raiseDispute("ORD-RES", "REASON", "HASH");
+            await disputeManager.connect(cfa).raiseDispute("ORD-RES", "REASON", "HASH", cfa.address);
         });
 
         it("13. resolveDispute by admin - succeeds, status becomes RESOLVED", async function () {
@@ -161,7 +191,7 @@ describe("DisputeManager", function () {
 
     describe("rejectDispute", function () {
         beforeEach(async function () {
-            await disputeManager.connect(distributor).raiseDispute("ORD-REJ", "REASON", "HASH");
+            await disputeManager.connect(distributor).raiseDispute("ORD-REJ", "REASON", "HASH", distributor.address);
         });
 
         it("17. rejectDispute by admin - succeeds, status becomes REJECTED", async function () {
@@ -195,8 +225,8 @@ describe("DisputeManager", function () {
 
     describe("Querying & Metadata", function () {
         it("21. getDisputesByOrder returns correct dispute IDs", async function () {
-            await disputeManager.connect(pharmacy).raiseDispute("ORD-MULTI", "R1", "H1"); // ID 1
-            await disputeManager.connect(stockist).raiseDispute("ORD-MULTI", "R2", "H2"); // ID 2
+            await disputeManager.connect(pharmacy).raiseDispute("ORD-MULTI", "R1", "H1", pharmacy.address); // ID 1
+            await disputeManager.connect(stockist).raiseDispute("ORD-MULTI", "R2", "H2", stockist.address); // ID 2
             
             const ids = await disputeManager.getDisputesByOrder("ORD-MULTI");
             expect(ids.length).to.equal(2);
@@ -205,48 +235,48 @@ describe("DisputeManager", function () {
         });
 
         it("22. Multiple disputes for same order", async function () {
-            await disputeManager.connect(cfa).raiseDispute("ORD-SAME", "R1", "H1");
-            await disputeManager.connect(distributor).raiseDispute("ORD-SAME", "R2", "H2");
+            await disputeManager.connect(cfa).raiseDispute("ORD-SAME", "R1", "H1", cfa.address);
+            await disputeManager.connect(distributor).raiseDispute("ORD-SAME", "R2", "H2", distributor.address);
             
             const ids = await disputeManager.getDisputesByOrder("ORD-SAME");
             expect(ids.length).to.equal(2);
         });
 
         it("23. Events: DisputeRaised emitted with correct args", async function () {
-            await expect(disputeManager.connect(cfa).raiseDispute("ORD-EVT", "REASON_EVT", "HASH_EVT"))
+            await expect(disputeManager.connect(cfa).raiseDispute("ORD-EVT", "REASON_EVT", "HASH_EVT", cfa.address))
                 .to.emit(disputeManager, "DisputeRaised")
                 .withArgs(1, "ORD-EVT", "REASON_EVT");
         });
 
         it("24. Events: DisputeResolved emitted", async function () {
-            await disputeManager.connect(cfa).raiseDispute("ORD-EVT2", "REASON", "HASH");
+            await disputeManager.connect(cfa).raiseDispute("ORD-EVT2", "REASON", "HASH", cfa.address);
             await expect(disputeManager.connect(admin).resolveDispute(1, "Resolved"))
                 .to.emit(disputeManager, "DisputeResolved")
                 .withArgs(1);
         });
 
         it("25. Events: DisputeRejected emitted", async function () {
-            await disputeManager.connect(cfa).raiseDispute("ORD-EVT3", "REASON", "HASH");
+            await disputeManager.connect(cfa).raiseDispute("ORD-EVT3", "REASON", "HASH", cfa.address);
             await expect(disputeManager.connect(admin).rejectDispute(1, "Rejected"))
                 .to.emit(disputeManager, "DisputeRejected")
                 .withArgs(1);
         });
 
         it("26. Resolution string is stored correctly", async function () {
-            await disputeManager.connect(cfa).raiseDispute("ORD-RES", "REASON", "HASH");
+            await disputeManager.connect(cfa).raiseDispute("ORD-RES", "REASON", "HASH", cfa.address);
             await disputeManager.connect(admin).resolveDispute(1, "Correctly Stored Resolution");
             const d = await disputeManager.getDispute(1);
             expect(d.resolution).to.equal("Correctly Stored Resolution");
         });
 
         it("27. Evidence IPFS hash stored correctly", async function () {
-            await disputeManager.connect(cfa).raiseDispute("ORD-IPFS", "REASON", "ipfs://QmMyHash");
+            await disputeManager.connect(cfa).raiseDispute("ORD-IPFS", "REASON", "ipfs://QmMyHash", cfa.address);
             const d = await disputeManager.getDispute(1);
             expect(d.evidenceIpfsHash).to.equal("ipfs://QmMyHash");
         });
 
         it("28. Timestamps set correctly (createdAt, resolvedAt)", async function () {
-            await disputeManager.connect(cfa).raiseDispute("ORD-TIME", "REASON", "HASH");
+            await disputeManager.connect(cfa).raiseDispute("ORD-TIME", "REASON", "HASH", cfa.address);
             let d = await disputeManager.getDispute(1);
             expect(d.createdAt).to.be.greaterThan(0);
             expect(d.resolvedAt).to.equal(0);
@@ -257,7 +287,7 @@ describe("DisputeManager", function () {
         });
 
         it("29. raisedBy address stored correctly", async function () {
-            await disputeManager.connect(stockist).raiseDispute("ORD-RAISED", "REASON", "HASH");
+            await disputeManager.connect(stockist).raiseDispute("ORD-RAISED", "REASON", "HASH", stockist.address);
             const d = await disputeManager.getDispute(1);
             expect(d.raisedBy).to.equal(stockist.address);
         });

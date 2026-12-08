@@ -49,13 +49,11 @@ async function insertAutoDisputeIfNotExists(client, order, reason, description) 
 router.get('/:orderCode/qr', async (req, res) => {
   try {
     const { orderCode } = req.params;
-    const orderRes = await db.query('SELECT * FROM orders WHERE order_code = $1', [orderCode]);
+    const orderRes = await db.query('SELECT order_code FROM orders WHERE order_code = $1', [orderCode]);
     if (orderRes.rows.length === 0) {
       return res.status(404).json({ error: 'Order not found' });
     }
-    const order = orderRes.rows[0];
-    const itemsRes = await db.query('SELECT * FROM order_items WHERE order_id = $1', [order.id]);
-    const qrBuffer = await qrService.generateQR(order, itemsRes.rows);
+    const qrBuffer = await qrService.generateQR({ order_code: orderRes.rows[0].order_code });
     res.setHeader('Content-Type', 'image/png');
     res.send(qrBuffer);
   } catch (error) {
@@ -74,15 +72,39 @@ router.post('/', requireRole(['ADMIN', 'CFA', 'DISTRIBUTOR', 'STOCKIST']), async
     await client.query('BEGIN');
     const { orderCode, billNumber, fromSapCode, toSapCode, orderLevel, saleDate, totalAmount, temperatureAtDispatch, items } = req.body;
 
-    const qrPayload = qrService.buildQRPayload(
-      { order_code: orderCode, bill_number: billNumber, from_sap_code: fromSapCode, to_sap_code: toSapCode, total_amount: totalAmount, temperature_at_dispatch: temperatureAtDispatch, sale_date: saleDate },
-      items || []
+    const nextTierByRole = {
+      ADMIN: 'CFA',
+      CFA: 'DISTRIBUTOR',
+      DISTRIBUTOR: 'STOCKIST',
+      STOCKIST: 'PHARMACY',
+    };
+    const targetRole = nextTierByRole[req.user.role];
+    if (!targetRole) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Role cannot dispatch orders' });
+    }
+
+    const effectiveFromSapCode = req.user.role === 'ADMIN' ? fromSapCode : req.user.sap_code;
+    if (!effectiveFromSapCode || !toSapCode) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'fromSapCode and toSapCode are required' });
+    }
+
+    const recipientRes = await client.query(
+      'SELECT sap_code FROM users WHERE sap_code = $1 AND role = $2 AND approved = true',
+      [toSapCode, targetRole]
     );
+    if (recipientRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: `Invalid recipient: must be an approved ${targetRole}` });
+    }
+
+    const qrPayload = qrService.buildQRPayload({ order_code: orderCode });
 
     const orderRes = await client.query(
       `INSERT INTO orders (order_code, bill_number, from_sap_code, to_sap_code, order_level, sale_date, total_amount, temperature_at_dispatch, dispatch_timestamp, qr_code_payload, status)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), $9, 'DISPATCHED') RETURNING *`,
-      [orderCode, billNumber, fromSapCode, toSapCode, orderLevel, saleDate, totalAmount, temperatureAtDispatch, JSON.stringify(qrPayload)]
+      [orderCode, billNumber, effectiveFromSapCode, toSapCode, orderLevel, saleDate, totalAmount, temperatureAtDispatch, JSON.stringify(qrPayload)]
     );
 
     const order = orderRes.rows[0];
@@ -104,7 +126,7 @@ router.post('/', requireRole(['ADMIN', 'CFA', 'DISTRIBUTOR', 'STOCKIST']), async
     // Fire-and-forget blockchain call
     const itemsHash = require('ethers').keccak256(require('ethers').toUtf8Bytes(JSON.stringify(items || [])));
     createOrderOnChain(
-      orderCode, fromSapCode, toSapCode, itemsHash,
+      orderCode, effectiveFromSapCode, toSapCode, itemsHash,
       totalAmount || 0, temperatureAtDispatch || 0, maxTempThreshold
     ).then(async (result) => {
       if (result.success) {
@@ -143,6 +165,16 @@ router.post('/:orderCode/confirm', async (req, res) => {
     }
 
     const order = orderRes.rows[0];
+
+    if (req.user.role !== 'ADMIN' && req.user.sap_code !== order.to_sap_code) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    if (order.status !== 'DISPATCHED') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Order already confirmed' });
+    }
 
     // Look up max temp from products for cold chain check
     const maxTemp = await getOrderMaxTemp(client, order.id);
@@ -296,6 +328,9 @@ router.get('/:orderCode', async (req, res) => {
     }
 
     const order = orderRows[0];
+    if (req.user.role !== 'ADMIN' && req.user.sap_code !== order.from_sap_code && req.user.sap_code !== order.to_sap_code) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
     const { rows: itemRows } = await db.query(
       `SELECT oi.*, p.max_temp_celsius, p.requires_cold_chain
        FROM order_items oi

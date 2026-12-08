@@ -1,7 +1,5 @@
 /**
- * Blockchain service — ethers v6 contract connections.
- * Placeholder functions for each contract call.
- * Actual blockchain writes will be integrated in Phase 4.
+ * Blockchain service — ethers v6 contract connections and on-chain write/read helpers.
  */
 const { ethers } = require("ethers");
 const path = require("path");
