@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useApi } from '../../hooks/useApi';
 import { useAuthContext } from '../../context/AuthContext';
 import StatusBadge from '../../components/StatusBadge';
@@ -16,15 +16,65 @@ export default function OrderDetail() {
   const { user } = useAuthContext();
   const [order, setOrder] = useState(null);
   const [qrBlob, setQrBlob] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
-    api.get(`/orders/${orderCode}`).then(res => setOrder(res.data)).catch(console.error);
-    api.get(`/orders/${orderCode}/qr`, { responseType: 'blob' })
-       .then(res => setQrBlob(URL.createObjectURL(res.data)))
-       .catch(console.error);
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setOrder(null);
+    setQrBlob(null);
+
+    api.get(`/orders/${orderCode}`)
+      .then((res) => {
+        if (cancelled) return;
+        setOrder(res.data);
+        api.get(`/orders/${orderCode}/qr`, { responseType: 'blob' })
+          .then((qrRes) => {
+            if (!cancelled) setQrBlob(URL.createObjectURL(qrRes.data));
+          })
+          .catch(console.error);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const status = err?.response?.status;
+        if (status === 403) {
+          setError({ status: 403, message: 'Access denied: you are not a party to this order' });
+        } else if (status === 404) {
+          setError({ status: 404, message: 'Order not found' });
+        } else {
+          setError({ status, message: 'Could not load order' });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [orderCode]);
 
-  if (!order) return <div className="p-4 text-center">Loading...</div>;
+  if (loading) return <div className="p-4 text-center">Loading...</div>;
+
+  if (error) {
+    return (
+      <div className="bg-white p-6 rounded-lg shadow text-center space-y-4">
+        <p className="text-danger font-bold text-lg">{error.message}</p>
+        {error.status === 403 && (
+          <Link
+            to="/orders"
+            className="inline-block bg-teal text-white px-4 py-2 rounded shadow hover:bg-opacity-90 font-medium"
+          >
+            Back to Orders
+          </Link>
+        )}
+      </div>
+    );
+  }
+
+  if (!order) return null;
 
   const isReceiver = user?.sap_code === order.to_sap_code;
   const showConfirm = order.status === 'DISPATCHED' && isReceiver;
