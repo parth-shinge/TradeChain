@@ -252,9 +252,3 @@ Running `npx hardhat test` on the current repository reports **125 passing** tes
 - **In-Memory Rate Limiting:** API rate limits (`express-rate-limit`) are stored in-memory per process rather than in a shared store.
 
 ---
-
-## Team
-
-- **Students:** Parth Shinge, Radha Kulkarni, Om Mude, Tanuja Patange
-- **Guide:** Dr. Priyanka More
-- **Institution:** Vishwakarma Institute of Technology, Pune — CSE (Data Science), Group B7
